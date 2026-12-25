@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<title>PDF annotieren</title>
+<meta name="description" content="PDFs auf dem Tablet annotieren: mit dem Stift schreiben, Textfelder und Notizen tippen, als PDF exportieren.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PDF annotieren">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#202124" media="(prefers-color-scheme: dark)">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<style>
+:root{color-scheme:light dark;--bar:light-dark(#fff,#202124);--desk:light-dark(#d5d6d8,#121314);--ink:light-dark(#17181a,#eeeff0);--dim:light-dark(#5b5e63,#a5a8ad);--line:light-dark(#e1e2e4,#35373b);--soft:light-dark(#f0f1f2,#2c2e32);--acc:light-dark(#1f3fd0,#9db0ff);--on:light-dark(#fff,#10131f);--note:#ffc53d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--desk);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/auto minmax(0,1fr) auto;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button{font:inherit;color:inherit;background:none;border:0;border-radius:10px;min-width:44px;height:44px;padding:0 10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:hover{background:var(--soft)}button:disabled{opacity:.35}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+svg.i{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{grid-column:1/-1;background:var(--bar);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:2px;padding:5px 8px}
+#name{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px}
+#saved{color:var(--dim);font-size:14px;white-space:nowrap;padding-right:8px}
+#pg{width:58px;height:36px;font:inherit;text-align:right;color:inherit;background:var(--soft);border:0;border-radius:8px;padding:0 8px}
+#of{color:var(--dim);padding:0 8px 0 5px;white-space:nowrap}
+.main{background:var(--acc)!important;color:var(--on);font-weight:600;padding:0 14px;margin-left:6px}
+nav{background:var(--bar);border-right:1px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:2px;overflow:auto;scrollbar-width:none}
+nav button{flex:none;width:64px;height:56px;flex-direction:column;gap:2px;font-size:13px;padding:0}
+nav button[aria-pressed=true]{background:var(--acc);color:var(--on)}
+hr{border:0;border-top:1px solid var(--line);margin:6px 4px;flex:none}
+#opts{display:flex;flex-direction:column;align-items:center;flex:none}
+#opts button{width:44px;height:40px}#opts i{display:block;border-radius:50%;width:24px;height:24px;background:var(--c);box-shadow:0 0 0 1px var(--dim)}
+#opts button[aria-pressed=true]{background:none}#opts .col[aria-pressed=true] i{box-shadow:0 0 0 2px var(--bar),0 0 0 4.5px var(--ink)}
+#opts .siz i{background:var(--dim);width:var(--s);height:var(--s)}#opts .siz[aria-pressed=true]{background:var(--soft);color:var(--ink)}#opts .siz[aria-pressed=true] i{background:var(--ink)}
+body.left nav{order:3;grid-column:3;grid-row:2;border:0;border-left:1px solid var(--line)}body.left aside{grid-column:1;grid-row:2;border:0;border-right:1px solid var(--line)}body.left #sc{grid-column:2;grid-row:2}
+#sc{overflow:auto;position:relative;overscroll-behavior:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+#pages{width:max-content;min-width:100%;padding:16px;display:flex;flex-direction:column;align-items:center;gap:16px;transform-origin:0 0}
+.p{position:relative;background:#fff;width:calc(var(--w)*var(--z)*1px);height:calc(var(--h)*var(--z)*1px);flex:none;box-shadow:0 1px 5px #0003;color:#17181a;color-scheme:light}
+.p>canvas,.p>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.p>svg.hl{mix-blend-mode:multiply}
+.p>.num{position:absolute;inset:0;display:grid;place-content:center;color:#888}
+#sc.ink .p{cursor:crosshair}#sc.text .p{cursor:text}#sc.note .p{cursor:copy}
+.t{position:absolute;left:calc(var(--x)*var(--z)*1px);top:calc(var(--y)*var(--z)*1px);width:calc(var(--tw)*var(--z)*1px)}
+.t textarea{display:block;width:100%;resize:none;overflow:hidden;border:0;outline:1px dashed transparent;background:none;padding:0;margin:0;font:calc(var(--s)*var(--z)*1px)/1.25 Helvetica,Arial,sans-serif;color:var(--c);-webkit-user-select:text;user-select:text;border-radius:0}
+.t:hover textarea{outline-color:#8a8d92}.t.on textarea{outline:1.5px solid #1f3fd0;outline-offset:3px}
+#sc.ink .t,#sc.ink .n{pointer-events:none}
+.tb{position:absolute;bottom:calc(100% + 9px);left:-4px;display:none;background:#17181a;color:#fff;border-radius:10px;z-index:4}.t.on .tb{display:flex}
+.t.low .tb{bottom:auto;top:calc(100% + 9px)}
+.tb button:hover{background:#3b3d42}.tb .mv,.rs{touch-action:none}.tb .mv{cursor:move}
+.rs{position:absolute;right:-19px;top:50%;margin-top:-18px;width:34px;height:36px;cursor:ew-resize;display:none;place-content:center}.rs::after{content:"";width:10px;height:22px;border-radius:5px;background:#1f3fd0;border:2px solid #fff}.t.on .rs{display:grid}
+.n{position:absolute;left:calc(var(--x)*var(--z)*1px - 22px);top:calc(var(--y)*var(--z)*1px - 22px);width:44px;height:44px;padding:0;touch-action:none;background:none!important;z-index:2}
+.n svg{width:30px;height:30px;fill:var(--note);stroke:#17181a;stroke-width:1.4;filter:drop-shadow(0 1px 2px #0005)}
+#pop{position:absolute;width:280px;max-width:80vw;background:#fff4d2;color:#17181a;border-radius:12px;box-shadow:0 6px 28px #0005;z-index:6;padding:6px 6px 10px}
+#pop div{display:flex;align-items:center;font-size:14px;padding-left:8px}#pop span{flex:1;color:#5c5340}#pop button:hover{background:#f6e3a8}
+#pop textarea{display:block;width:100%;min-height:84px;max-height:240px;border:0;background:none;color:inherit;font:16px/1.4 system-ui,sans-serif;padding:2px 8px;outline:0;resize:none;-webkit-user-select:text;user-select:text}
+aside{background:var(--bar);border-left:1px solid var(--line);width:300px;display:flex;flex-direction:column}
+.tabs{display:flex;padding:6px;gap:4px}.tabs button{flex:1}.tabs button[aria-pressed=true]{background:var(--soft);font-weight:600}
+#list{overflow:auto;flex:1;padding:0 6px 20px}#list button{width:100%;height:auto;min-height:44px;padding:9px 10px;justify-content:flex-start;text-align:left;align-items:flex-start;font-size:15px;line-height:1.35}
+#list button span{flex:1;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}#list small{color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums}
+#list p{color:var(--dim);padding:0 10px;font-size:15px}
+#menu{position:fixed;top:56px;left:8px;width:360px;max-width:calc(100vw - 16px);max-height:calc(100% - 70px);overflow:auto;background:var(--bar);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 40px #0004;padding:8px;z-index:20}
+#menu button{width:100%;height:auto;min-height:48px;justify-content:flex-start;text-align:left;padding:6px 10px}#menu .row{display:flex}#menu .row button:first-child{flex:1;width:auto}#menu .row button:last-child:not(:first-child){width:44px;flex:none;justify-content:center;padding:0}
+#menu b{display:block;font-weight:500;overflow-wrap:anywhere}#menu small{color:var(--dim);font-size:14px}#menu h2{font-size:14px;font-weight:600;color:var(--dim);margin:10px 10px 4px}
+#menu [role=switch]::after{content:"";margin-left:auto;flex:none;width:42px;height:26px;border-radius:13px;background:radial-gradient(circle at 13px 13px,#fff 9.5px,#0000 10.5px) var(--dim)}#menu [aria-checked=true]::after{background:radial-gradient(circle at 29px 13px,var(--on) 9.5px,#0000 10.5px) var(--acc)}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#17181a;color:#fff;padding:11px 18px;border-radius:12px;z-index:30;max-width:min(520px,90vw);box-shadow:0 4px 20px #0005}
+#toast button{height:36px;margin:-6px -10px -6px 10px;color:#ffc53d;font-weight:600}#toast button:hover{background:#3b3d42}
+@media(max-width:900px){aside{position:fixed;right:0;top:55px;bottom:0;z-index:10;box-shadow:-8px 0 30px #0003}body.left aside{right:auto;left:0}#saved{display:none}}
+@media(max-width:620px){.wide{display:none}#name{padding:0 2px;font-size:14px}nav button{width:50px;height:50px;font-size:0}nav{padding:4px}header{padding:5px 2px}header button{min-width:38px;padding:0 6px}#pg{width:46px}}
+</style></head><body>
+<header>
+<button id="mb" aria-label="Dateien und Einstellungen" aria-expanded="false"><svg class="i"><path d="M3 6h17M3 11.5h17M3 17h17"/></svg></button>
+<div id="name">Wird geladen …</div><span id="saved" role="status"></span>
+<input id="pg" inputmode="numeric" aria-label="Seite" value="1"><span id="of"></span>
+<button id="zo" class="wide" aria-label="Verkleinern"><svg class="i"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5L21 21M7 10h6"/></svg></button>
+<button id="zi" class="wide" aria-label="Vergrößern"><svg class="i"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5L21 21M7 10h6M10 7v6"/></svg></button>
+<button id="un" aria-label="Rückgängig"><svg class="i"><path d="M8 4L3 9l5 5M3.5 9H14a6 6 0 010 12H8"/></svg></button>
+<button id="re" class="wide" aria-label="Wiederholen"><svg class="i"><path d="M15 4l5 5-5 5M19.500 9H9a6 6 0 000 12h6"/></svg></button>
+<button id="sb" aria-label="Notizen und Inhalt" aria-expanded="false"><svg class="i"><rect x="3" y="4" width="17" height="16" rx="2.500"/><path d="M14 4v16"/></svg></button>
+<button id="ex" class="main">Export</button>
+</header>
+<nav id="nav" aria-label="Werkzeuge"></nav>
+<main id="sc" tabindex="-1"><div id="pages"></div></main>
+<aside id="side" hidden><div class="tabs"><button id="tn">Notizen</button><button id="tc">Inhalt</button></div><div id="list"></div></aside>
+<div id="menu" hidden></div><div id="toast" role="status" hidden></div>
+<input id="file" type="file" accept="application/pdf,.pdf" hidden>
+<script src="lib/pdf.min.js"></script><script src="lib/pdf-lib.min.js"></script>
+<script src="app.js"></script>
+</body></html>
