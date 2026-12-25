@@ -1,6 +1,6 @@
 # PDF annotieren
 
-Web-App, um PDFs auf dem Tablet zu annotieren: mit dem Stift schreiben und markieren, Textfelder und Notizen tippen, alles als PDF mit echten Anmerkungen exportieren. Sie lässt sich installieren und läuft danach offline.
+Web-App, um PDFs auf dem Tablet zu annotieren: mit dem Stift schreiben und markieren, Textfelder und Notizen tippen, alles als PDF exportieren. Im Export ist alles fest eingezeichnet, der Text der Notizen steht nummeriert am Ende. Sie lässt sich installieren und läuft danach offline.
 
 PDFs und Anmerkungen bleiben im Browser des Geräts (IndexedDB). Es wird nichts hochgeladen.
 

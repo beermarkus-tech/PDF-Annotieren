@@ -382,41 +382,70 @@ $('mb').onclick = () => menu($('menu').hidden); addEventListener('pointerdown', 
 $('file').onchange = e => { const x = e.target.files[0]; e.target.value = ''; if (x) openBlob(x, x.name.replace(/\.pdf$/i, '')); };
 addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const x = e.dataTransfer.files[0]; if (x) openBlob(x, x.name.replace(/\.pdf$/i, '')); });
 
-// ---------- Export: echte PDF-Anmerkungen, das Original bleibt darunter unverändert ----------
+// ---------- Export ----------
+// Viele Betrachter (vor allem auf Android) zeigen PDF-Anmerkungen gar nicht oder nur als Symbol. Deshalb wird alles
+// fest auf die Seite gezeichnet. Notizen bekommen eine Nummer, ihr Text steht zusätzlich in einer Liste am Ende.
 const buildPdf = async d => {
   const {PDFDocument, PDFName, PDFHexString, PDFString, StandardFonts} = PDFLib;
   const out = await PDFDocument.load(await d.blob.arrayBuffer(), {updateMetadata: false}), ctx = out.context, N = PDFName.of;
   const font = await out.embedFont(StandardFonts.Helvetica), ok = new Set(font.getCharacterSet()); let lost = 0;
   const clean = s => [...s].map(c => c === '\n' || ok.has(c.codePointAt(0)) ? c : (lost++, '?')).join('');
   const rgb = c => [1, 3, 5].map(i => f(parseInt(c.slice(i, i + 2), 16) / 255)), pages = out.getPages(), vps = new Map();
-  for (const a of d.notes.values()) {
-    if (!a.pts && !a.text.trim()) continue;
+  const wrap = (text, size, width) => {
+    const lines = [], W = s => font.widthOfTextAtSize(s, size);
+    for (const para of clean(text).split('\n')) { let l = ''; for (let w of para.split(/(?<= )/)) { if (l && W((l + w).trimEnd()) > width) { lines.push(l); l = ''; } while (W(w.trimEnd()) > width && w.length > 1) { let k = w.length; while (k > 1 && W(w.slice(0, k)) > width) k--; lines.push(w.slice(0, k)); w = w.slice(k); } l += w; } lines.push(l); }
+    return lines;
+  };
+  const RANK = {hl: 0, pen: 1, text: 2, note: 3}, ops = new Map(), list = [];
+  const all = [...d.notes.values()].filter(a => a.pts || a.text.trim()).sort((a, b) => a.page - b.page || RANK[a.type] - RANK[b.type] || (a.type === 'note' ? a.y - b.y || a.x - b.x : 0));
+  for (const a of all) {
     if (!vps.has(a.page)) vps.set(a.page, (await d.pdf.getPage(a.page + 1)).getViewport({scale: 1}));
-    const vp = vps.get(a.page), node = pages[a.page].node, P = (x, y) => vp.convertToPdfPoint(x, y).map(f);
-    const now = PDFString.fromDate(new Date(a.time || Date.now())), base = {Type: 'Annot', F: 4, P: pages[a.page].ref, NM: PDFString.of(a.id), M: now, CreationDate: now, T: PDFHexString.fromText('Anmerkung')};
-    const ap = (body, dict) => ctx.register(ctx.flateStream(body, {Type: 'XObject', Subtype: 'Form', ...dict})); let an;
+    const vp = vps.get(a.page), page = pages[a.page], node = page.node, P = (x, y) => vp.convertToPdfPoint(x, y).map(f);
+    const ap = (body, dict) => ctx.register(ctx.flateStream(body, {Type: 'XObject', Subtype: 'Form', ...dict}));
+    const stamp = (form, x = 0, y = 0) => { if (!ops.has(a.page)) ops.set(a.page, []); ops.get(a.page).push([form, f(x), f(y)]); };
+    // Rechteck in Bildschirmlage (x, y, Breite, Höhe) aufrecht auf die auch gedrehte Seite setzen
+    const th = vp.rotation * Math.PI / 180, c = Math.round(Math.cos(th)), s = Math.round(Math.sin(th));
+    const place = (body, x, y, w, h, Resources = {}) => {
+      const A = P(x, y), B = P(x + w, y + h), R = [Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.max(A[0], B[0]), Math.max(A[1], B[1])];
+      const form = ap(body, {BBox: [0, 0, w, h], Matrix: [c, s, -s, c, 0, 0], Resources});
+      stamp(form, R[0] - Math.min(0, c * w) - Math.min(0, -s * h), R[1] - Math.min(0, s * w) - Math.min(0, c * h)); return {form, R};
+    };
     if (a.pts) {
       const hl = a.type === 'hl', col = rgb(a.color), rs = runs(a), q = a.pts.map(p => P(p[0], p[1])), pad = a.size * 1.7 + 1;
       const xs = q.map(p => p[0]), ys = q.map(p => p[1]), min = (v) => v.reduce((m, n) => Math.min(m, n)), max = (v) => v.reduce((m, n) => Math.max(m, n));
       const R = [min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad].map(f);
       let s = `/G gs ${col.join(' ')} RG 1 J 1 j\n`;
       for (const r of rs) { let o = P(...r.at); s += `${r.w} w ${o.join(' ')} m\n`; for (const [c0, t0] of r.seg) { const c = P(c0[0], c0[1]), t = P(t0[0], t0[1]); s += [o[0] + 2 / 3 * (c[0] - o[0]), o[1] + 2 / 3 * (c[1] - o[1]), t[0] + 2 / 3 * (c[0] - t[0]), t[1] + 2 / 3 * (c[1] - t[1]), t[0], t[1]].map(f).join(' ') + ' c\n'; o = t; } s += 'S\n'; }
-      const form = ap(s, {BBox: R, Resources: {ExtGState: {G: {Type: 'ExtGState', BM: hl ? 'Multiply' : 'Normal', CA: 1}}}});
-      an = {...base, Subtype: 'Ink', Rect: R, InkList: [q.flat()], C: col, BS: {W: a.size}, AP: {N: form}};
+      stamp(ap(s, {BBox: R, Resources: {ExtGState: {G: {Type: 'ExtGState', BM: hl ? 'Multiply' : 'Normal', CA: 1}}}}));
     } else if (a.type === 'text') {
-      const lh = a.size * 1.25, lines = []; const W = s => font.widthOfTextAtSize(s, a.size);
-      for (const para of clean(a.text).split('\n')) { let l = ''; for (let w of para.split(/(?<= )/)) { if (l && W((l + w).trimEnd()) > a.w) { lines.push(l); l = ''; } while (W(w.trimEnd()) > a.w && w.length > 1) { let k = w.length; while (k > 1 && W(w.slice(0, k)) > a.w) k--; lines.push(w.slice(0, k)); w = w.slice(k); } l += w; } lines.push(l); }
-      const h = f(lines.length * lh + 2), th = vp.rotation * Math.PI / 180, c = Math.round(Math.cos(th)), s = Math.round(Math.sin(th)), A = P(a.x, a.y), B = P(a.x + a.w, a.y + h), col = rgb(a.color).join(' ');
-      const R = [Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.max(A[0], B[0]), Math.max(A[1], B[1])];
-      const body = `BT /Helv ${a.size} Tf ${col} rg ${f(lh)} TL 0 ${f(h - a.size * .97)} Td\n` + lines.map(l => `${font.encodeText(l)} Tj T*`).join('\n') + '\nET';
-      const form = ap(body, {BBox: [0, 0, a.w, h], Matrix: [c, s, -s, c, 0, 0], Resources: {Font: {Helv: font.ref}}});
-      an = {...base, Subtype: 'FreeText', Rect: R, Contents: PDFHexString.fromText(a.text), DA: PDFString.of(`/Helv ${a.size} Tf ${col} rg`), BS: {W: 0}, Rotate: vp.rotation, AP: {N: form}};
+      const lh = a.size * 1.25, lines = wrap(a.text, a.size, a.w), h = f(lines.length * lh + a.size * .3);
+      place(`BT /Helv ${a.size} Tf ${rgb(a.color).join(' ')} rg ${f(lh)} TL 0 ${f(h - a.size * .97)} Td\n` + lines.map(l => `${font.encodeText(l)} Tj T*`).join('\n') + '\nET', a.x, a.y, a.w, h, {Font: {Helv: font.ref}});
     } else {
-      const [x, y] = P(a.x, a.y), R = [x - 10, y - 10, x + 10, y + 10].map(f);
-      const form = ap('1 .77 .24 rg .09 .09 .1 RG 1 w 2 18 m 18 18 l 18 7 l 10 7 l 6 3 l 6 7 l 2 7 l b 5.5 14 m 14.5 14 l 5.5 11 m 11 11 l S', {BBox: [0, 0, 20, 20]});
-      an = {...base, F: 28, Subtype: 'Text', Name: 'Comment', Rect: R, Contents: PDFHexString.fromText(a.text), C: [1, .77, .24], AP: {N: form}};
+      const n = String(list.length + 1), nw = f(font.widthOfTextAtSize(n, 11)), w = nw + 8, now = PDFString.fromDate(new Date(a.time || Date.now()));
+      const {form, R} = place('1 .77 .24 rg .09 .09 .1 RG 1 w 2 18 m 18 18 l 18 7 l 10 7 l 6 3 l 6 7 l 2 7 l b 5.5 14 m 14.5 14 l 5.5 11 m 11 11 l S', a.x - 10, a.y - 10, 20, 20);
+      // Die Nummer steht neben dem Symbol, damit sie frei bleibt, wenn ein Betrachter dort sein eigenes Symbol zeichnet
+      const tag = place(`.09 .09 .1 rg 0 0 ${w} 15 re f BT /Helv 11 Tf 1 1 1 rg 4 3.6 Td ${font.encodeText(n)} Tj ET`, a.x + 11 + w > vp.width ? a.x - 11 - w : a.x + 11, a.y - 9, w, 15, {Font: {Helv: font.ref}});
+      node.addAnnot(ctx.register(ctx.obj({Type: 'Annot', Subtype: 'Text', Name: 'Comment', F: 4, P: page.ref, NM: PDFString.of(a.id), M: now, CreationDate: now, T: PDFHexString.fromText('Anmerkung'), Rect: R, Contents: PDFHexString.fromText(a.text), C: [1, .77, .24], AP: {N: form}})));
+      list.push({a, n, page, rect: tag.R});
     }
-    const dict = ctx.obj(an); node.addAnnot(ctx.register(dict));
+  }
+  for (const [i, xs] of ops) {
+    const node = pages[i].node; node.normalize();
+    const body = xs.map(([form, x, y]) => `q 1 0 0 1 ${x} ${y} cm ${node.newXObject('Anm', form)} Do Q`).join('\n');
+const old = node.Contents(), part = t => ctx.register(ctx.stream(t));
+    // Neue Liste statt Ergänzen, weil sich Seiten eine Inhaltsliste teilen können
+    node.set(N('Contents'), ctx.obj([part('q\n'), ...(old ? old.asArray() : []), part('\nQ\n' + body)]));
+  }
+  if (list.length) {
+    const bold = await out.embedFont(PDFLib.StandardFonts.HelveticaBold), link = (from, rect, to) => from.node.addAnnot(ctx.register(ctx.obj({Type: 'Annot', Subtype: 'Link', F: 4, Border: [0, 0, 0], Rect: rect, Dest: [to.ref, 'Fit']})));
+    let pg, y; const next = () => { pg = out.addPage([595, 842]); y = 780; }, line = (t, x, size, ft) => pg.drawText(t, {x, y, size, font: ft});
+    next(); line('Notizen', 56, 20, bold); y -= 34;
+    for (const {a, n, page, rect} of list) {
+      if (y < 90) next();
+      line(`${n}   Seite ${a.page + 1}`, 56, 11, bold); link(page, rect, pg); link(pg, [52, y - 5, 200, y + 13], page); y -= 17;
+      for (const l of wrap(a.text, 11, 483)) { if (y < 56) next(); line(l, 56, 11, font); y -= 15; }
+      y -= 12;
+    }
   }
   const bytes = await out.save({useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false});
   return {blob: new Blob([bytes], {type: 'application/pdf'}), lost};
@@ -429,7 +458,7 @@ $('ex').onclick = async () => {
   if (!doc) return; document.activeElement?.blur?.(); closePop(); $('ex').disabled = true; toast('PDF wird erstellt …', 0); await new Promise(r => setTimeout(r, 60));
   try {
     const {blob, lost} = await buildPdf(doc), filename = doc.name + ' annotiert.pdf';
-    const file = new File([blob], filename.replace(/[\\/:]/g, '-'), {type: 'application/pdf'}), hint = lost ? ` ${lost} Sonderzeichen in Textfeldern wurden durch ? ersetzt.` : '';
+    const file = new File([blob], filename.replace(/[\\/:]/g, '-'), {type: 'application/pdf'}), hint = lost ? ` ${lost} Sonderzeichen wurden durch ? ersetzt.` : '';
     if (viaShare(file)) return toast('Das PDF ist fertig.' + hint, 0, ['Sichern', () => share(file)]);
     const u = URL.createObjectURL(blob); el('a', '', {href: u, download: filename}).click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
     toast('Exportiert.' + hint, 5000);
@@ -449,7 +478,7 @@ const demo = async () => {
     'Für getippten Text wählst du Text und tippst an die gewünschte Stelle. Das Feld wächst mit. Am Griff rechts änderst du die Breite, mit dem Kreuz verschiebst du es.',
     'Eine Notiz ist ein kleines Symbol am Rand, das sich beim Antippen öffnet. Alle Notizen stehen mit Seitenzahl in der Leiste rechts und führen dich zur Stelle zurück.',
     'Es werden nur die Seiten gezeichnet, die gerade in der Nähe sind. Der Rest wartet, bis du hinblätterst. So bleibt auch ein langes Dokument flüssig.',
-    'Alles wird laufend auf diesem Gerät gespeichert. Beim Export entsteht ein neues PDF mit echten Anmerkungen, die auch andere PDF-Programme anzeigen.'];
+    'Alles wird laufend auf diesem Gerät gespeichert. Beim Export entsteht ein neues PDF, in dem alles fest eingezeichnet ist. Der Text der Notizen steht am Ende.'];
   const refs = [];
   for (let i = 0; i < 60; i++) {
     const p = d.addPage([595, 842]); let y = 742; const c = i % 10 === 0 ? ch[i / 10] : null;

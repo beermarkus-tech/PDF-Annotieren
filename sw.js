@@ -1,6 +1,6 @@
 'use strict';
 // Bei jeder Änderung an einer der Dateien unten die Version erhöhen, sonst bekommen installierte Apps das Update nicht.
-const VERSION = 1;
+const VERSION = 2;
 // Unter github.io teilen sich alle Projekte einen Cache-Speicher, deshalb nur Caches mit eigenem Präfix anfassen.
 const PREFIX = 'pdf-annotieren-', CACHE = PREFIX + VERSION;
 const FILES = ['./', 'app.js', 'manifest.webmanifest', 'lib/pdf.min.js', 'lib/pdf.worker.min.js', 'lib/pdf-lib.min.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
